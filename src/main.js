@@ -8,32 +8,22 @@ import { createVisibleOutlineOverlay } from './overlayOutlines.js';
 import WallsGeometry from './WallsGeometry.js';
 import data from './data.js';
 
-////////////////////////////////////////////////////////
-
 let placeEl = document.getElementById( 'place' );
-
+const FORCE_DPR = 2;
 const getLCGRandom = ( seed = 1 ) => {
-	getLCGRandom._seed ??= seed >>> 0; // привести к uint32
-	getLCGRandom._seed = (getLCGRandom._seed * 214013 + 2531011) >>> 0; // mod 2^32 автоматически
-	let value = (getLCGRandom._seed >>> 16) & 0x7FFF; // 15 бит
-	return value / 0x7FFF; // нормализуем в [0,1]
+	getLCGRandom._seed ??= seed >>> 0;
+	getLCGRandom._seed = (getLCGRandom._seed * 214013 + 2531011) >>> 0;
+	let value = (getLCGRandom._seed >>> 16) & 0x7FFF;
+	return value / 0x7FFF;
 };
 
 const getRandom = () => {
 	return getLCGRandom( 42 );
-	// return getLCGRandom( Date.now() );
-	// return Math.random();
 };
 
 const appendStroke = ( target, params ) => {
 	let { color = 0xffffff, opacity = 1, width = 1 } = params;
-
-	target.stroke = {
-		color,
-		opacity,
-		width,
-	};
-
+	target.stroke = { color, opacity, width };
 	return target;
 };
 
@@ -51,7 +41,6 @@ const getParams = ( parameters ) => {
 	parameters.strokeColor ??= parameters.color;
 	parameters.strokeOpacity ??= basicStrokeOpacity;
 	parameters.strokeWidth ??= basicStrokeWidth;
-
 	return parameters;
 };
 
@@ -68,11 +57,8 @@ const createMesh = ( geometry, parameters ) => {
 	);
 
 	let depthMesh = new THREE.Mesh( geometry, DEPTH_MATERIAL );
-
 	depthMesh.raycast = () => {};
-
 	depthMesh.renderOrder = -2;
-
 	mesh.add( depthMesh );
 
 	appendStroke( mesh, {
@@ -86,7 +72,6 @@ const createMesh = ( geometry, parameters ) => {
 
 const createPlacement = ( shape, parameters ) => {
 	parameters = getParams( parameters );
-
 	shape = shape.isShape ? shape : new THREE.Shape( shape );
 
 	let mesh = new THREE.Mesh(
@@ -112,7 +97,6 @@ const createPlacement = ( shape, parameters ) => {
 
 	depthMesh.raycast = () => {};
 	depthMesh.renderOrder = -2;
-
 	mesh.add( mesh.depthMesh = depthMesh );
 
 	appendStroke( mesh, {
@@ -130,6 +114,8 @@ let scene = new THREE.Scene();
 let renderer = new THREE.WebGLRenderer( { antialias: true } );
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 renderer.setPixelRatio(window.devicePixelRatio);
+//Test DPR
+//renderer.setPixelRatio(FORCE_DPR);
 renderer.setSize(placeEl.clientWidth, placeEl.clientHeight);
 renderer.autoClear = false;
 placeEl.appendChild(renderer.domElement);
@@ -146,6 +132,11 @@ controls.mouseButtons = {
 	RIGHT: null,
 };
 controls.enableDamping = true;
+controls.addEventListener('change', () => {
+	if (outlineOverlay && !params.rotate) {
+		outlineOverlay.update();
+	}
+});
 renderer.domElement.addEventListener('contextmenu', ( ev ) => ev.preventDefault = () => {}, true );
 
 let loader = new THREE.TextureLoader();
@@ -153,9 +144,8 @@ loader.load(`/pano.jpg`, texture => {
 	texture.mapping = THREE.EquirectangularReflectionMapping;
 	texture.encoding = THREE.sRGBEncoding;
 
-	// Создаем сферу с панорамой внутри
 	let geometry = new THREE.SphereGeometry(5000, 60, 40);
-	geometry.scale(-1, 1, 1); // инвертируем нормали, чтобы смотреть изнутри
+	geometry.scale(-1, 1, 1);
 
 	let material = new THREE.MeshBasicMaterial({ map: texture });
 	let mesh = new THREE.Mesh(geometry, material);
@@ -166,6 +156,9 @@ const changeAny = ( append ) => {
 	scene.remove( scene.getObjectByName( 'any' ) );
 
 	if ( !append ) {
+		if (outlineOverlay) {
+			outlineOverlay.update();
+		}
 		return;
 	}
 
@@ -202,12 +195,19 @@ const changeAny = ( append ) => {
 	group.add(knot);
 
 	scene.add( group );
+
+	if (outlineOverlay) {
+		outlineOverlay.update();
+	}
 };
 
 const changeWalls = ( append ) => {
 	scene.remove( scene.getObjectByName( 'walls' ) );
 
 	if ( !append ) {
+		if (outlineOverlay) {
+			outlineOverlay.update();
+		}
 		return;
 	}
 
@@ -215,7 +215,6 @@ const changeWalls = ( append ) => {
 	group.name = 'walls';
 
 	let { shapes, multiply } = data;
-
 	let MAX_COLORS = 72;
 
 	shapes.forEach( ( data ) => {
@@ -230,7 +229,6 @@ const changeWalls = ( append ) => {
 
 		mesh.userData.placementId = data.placementId;
 		mesh.userData.isTerrace = data.isTerrace;
-
 		mesh.position.y = data.level * multiply;
 		mesh.scale.y = data.height * multiply;
 
@@ -238,6 +236,10 @@ const changeWalls = ( append ) => {
 	} );
 
 	scene.add( group );
+
+	if (outlineOverlay) {
+		outlineOverlay.update();
+	}
 };
 
 let raycaster = new THREE.Raycaster();
@@ -253,23 +255,12 @@ window.addEventListener( 'pointermove', ( ev ) => {
 	updatePointer( ev );
 } );
 
-// window.addEventListener( 'click', ( ev ) => {
-// 	updatePointer( ev );
-//
-// 	const intersect = raycaster.intersectObject( scene, true )[ 0 ];
-//
-// 	if ( intersect ) {
-// 		console.log(intersect.object);
-// 	}
-// } );
-
 let lastHover = null;
 
 const stats = new Stats();
-stats.showPanel( 0 ); // 0: FPS
+stats.showPanel( 0 );
 placeEl.appendChild( stats.dom );
 
-// GUI
 const params = {
 	walls: true,
 	any: false,
@@ -310,7 +301,6 @@ let styleFillOpacity = groupStyle
 	.name( 'Fill opacity' )
 	.onChange( ( value ) => {
 		basicFillOpacity = value;
-
 		scene.traverse( ( object ) => {
 			if ( object.material?.transparent ) {
 				object.material.opacity = value;
@@ -323,12 +313,14 @@ let styleStrokeOpacity = groupStyle
 	.name( 'Stroke opacity' )
 	.onChange( ( value ) => {
 		basicStrokeOpacity = value;
-
 		scene.traverse( ( object ) => {
 			if ( object.stroke ) {
 				object.stroke.opacity = value;
 			}
 		} );
+		if (outlineOverlay && typeof outlineOverlay.setOutlineParams === 'function') {
+			outlineOverlay.setOutlineParams({ opacity: value });
+		}
 	} );
 
 let styleStrokeWidth = groupStyle
@@ -336,12 +328,14 @@ let styleStrokeWidth = groupStyle
 	.name( 'Stroke width' )
 	.onChange( ( value ) => {
 		basicStrokeWidth = value;
-
 		scene.traverse( ( object ) => {
 			if ( object.stroke ) {
 				object.stroke.width = value;
 			}
 		} );
+		if (outlineOverlay && typeof outlineOverlay.setOutlineParams === 'function') {
+			outlineOverlay.setOutlineParams({ width: value });
+		}
 	} );
 
 const groupBehavior = gui.addFolder( 'Behavior' );
@@ -365,12 +359,29 @@ let behaviorBasic = groupBehavior
 		} else {
 			outlineOverlay = createVisibleOutlineOverlay( renderer, scene, camera );
 		}
+
+		setTimeout(() => {
+			outlineOverlay?.update?.();
+		}, 100);
 	} );
 
+const groupDebug = gui.addFolder( 'Debug (Paths Info)' );
+const debugInfo = {
+	pathsComputed: 0,
+	totalEdges: 0,
+	computeTime: 0,
+	approach: 'Geometry-Based'
+};
+
+groupDebug.add( debugInfo, 'pathsComputed' ).name( 'Paths Computed' ).listen();
+groupDebug.add( debugInfo, 'totalEdges' ).name( 'Total Edges' ).listen();
+groupDebug.add( debugInfo, 'computeTime' ).name( 'Compute Time (ms)' ).listen();
+groupDebug.add( debugInfo, 'approach' ).name( 'Approach' ).listen();
+
 gui.add( { reset: () => {
-	localStorage.removeItem( 'params' );
-	location.reload();
-} }, 'reset' ).name( 'Reset' );
+		localStorage.removeItem( 'params' );
+		location.reload();
+	} }, 'reset' ).name( 'Reset' );
 
 groupObjects.open();
 groupStyle.open();
@@ -380,8 +391,12 @@ groupBehavior.open();
 	el._onChange?.( el.getValue() );
 } );
 
+let frameCount = 0;
+let lastTime = performance.now();
+
 const animate = () => {
 	requestAnimationFrame( animate );
+	stats.begin();
 
 	let blink = ( Date.now() / 500 | 0 ) % 2 === 0;
 
@@ -394,26 +409,42 @@ const animate = () => {
 	const intersects = raycaster.intersectObject(scene, true);
 	let currHover = intersects[ 0 ]?.object ?? null;
 
-	if ( lastHover ) {
-		lastHover.stroke.color = lastHover.stroke._color;
-		lastHover.renderOrder = 0;
-		lastHover = null;
-	}
+	if ( lastHover !== currHover ) {
+		if ( lastHover?.stroke ) {
+			lastHover.stroke.color = lastHover.stroke._originalColor || lastHover.stroke.color;
+			delete lastHover.stroke._originalColor;
+			lastHover.renderOrder = 0;
+		}
 
-	if ( currHover?.stroke ) {
-		currHover.stroke._color = currHover.stroke.color;
-		currHover.stroke.color = 0xffffff;
-		currHover.renderOrder = 1;
+		if ( currHover?.stroke ) {
+			currHover.stroke._originalColor = currHover.stroke.color;
+			currHover.stroke.color = 0xffffff;
+			currHover.renderOrder = 1;
+		}
+
 		lastHover = currHover;
+
+		if (outlineOverlay) {
+			const updateResult = outlineOverlay.update();
+			if (updateResult && updateResult.paths) {
+				debugInfo.pathsComputed = updateResult.paths.length;
+				debugInfo.totalEdges = updateResult.totalEdges || 0;
+				debugInfo.computeTime = parseFloat(updateResult.pathComputeTime?.toFixed(1) || 0);
+			}
+		}
 	}
 
 	if ( params.rotate ) {
 		scene.children.forEach( child => {
 			child.rotation.y += 0.005;
-		} )
+		} );
+
+		if (frameCount % 2 === 0 && outlineOverlay) {
+			outlineOverlay.update();
+		}
 	}
 
-	controls.update();
+	const controlsChanged = controls.update();
 	renderer.clear();
 
 	if ( params.background ) {
@@ -421,10 +452,22 @@ const animate = () => {
 	}
 
 	renderer.render(scene, camera);
-	// renderer.clear();
 
-	stats.begin();
-	outlineOverlay?.render();
+	if (outlineOverlay) {
+		outlineOverlay.render();
+	}
+
+	frameCount++;
+	const currentTime = performance.now();
+	if (currentTime - lastTime >= 1000) {
+		const fps = frameCount * 1000 / (currentTime - lastTime);
+		if (fps < 35) {
+			console.warn(`Low FPS: ${fps.toFixed(1)}`);
+		}
+		frameCount = 0;
+		lastTime = currentTime;
+	}
+
 	stats.end();
 };
 
@@ -440,5 +483,8 @@ window.addEventListener('resize', () => {
 	camera.aspect = placeEl.clientWidth / placeEl.clientHeight;
 	camera.updateProjectionMatrix();
 	renderer.setSize(placeEl.clientWidth, placeEl.clientHeight);
-});
 
+	if (outlineOverlay) {
+		outlineOverlay.update();
+	}
+});
